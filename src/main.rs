@@ -23,7 +23,7 @@ const ICO_OJO: &str = "\u{f06e}";
 const ICO_VOLVER: &str = "\u{f112}";
 
 /// Sangría mínima entre el borde de la ventana y el icono.
-const SANGRIA: &str = "   ";
+const SANGRIA: &str = " ";
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 struct Tarea {
