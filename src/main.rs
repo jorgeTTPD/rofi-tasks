@@ -3,6 +3,7 @@ use std::{
     io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::OnceLock,
 };
 
 use anyhow::{bail, Context, Result};
@@ -116,6 +117,46 @@ fn rofi_bin() -> String {
     env::var("ROFI").unwrap_or_else(|_| "rofi".to_string())
 }
 
+fn ancho_pantalla() -> u32 {
+    static ANCHO: OnceLock<u32> = OnceLock::new();
+    *ANCHO.get_or_init(|| {
+        if let Ok(v) = env::var("ROFI_TASKS_SCREEN_WIDTH") {
+            if let Ok(n) = v.parse::<u32>() {
+                return n;
+            }
+        }
+        if let Ok(salida) = Command::new("xdpyinfo").output() {
+            let texto = String::from_utf8_lossy(&salida.stdout);
+            for linea in texto.lines() {
+                if let Some(resto) = linea.trim().strip_prefix("dimensions:") {
+                    if let Some(ancho) = resto.trim().split('x').next() {
+                        if let Ok(n) = ancho.parse::<u32>() {
+                            return n;
+                        }
+                    }
+                }
+            }
+        }
+        1366
+    })
+}
+
+fn offset_derecha(ancho_pantalla: u32, ancho_ventana: u32) -> i64 {
+    ancho_pantalla.saturating_sub(ancho_ventana) as i64 / 2
+}
+
+fn tema_menu(buscar: bool) -> String {
+    const ANCHO_VENTANA: u32 = 500;
+    let offset = offset_derecha(ancho_pantalla(), ANCHO_VENTANA);
+    let mut tema = format!(
+        r#"window {{ location: "east"; anchor: "east"; width: {ANCHO_VENTANA}px; x-offset: {offset}px; }}"#
+    );
+    if !buscar {
+        tema.push_str(" inputbar { enabled: false; }");
+    }
+    tema
+}
+
 fn lanzar_rofi(
     args: &[&str],
     entrada: &[String],
@@ -124,12 +165,7 @@ fn lanzar_rofi(
 ) -> Result<Option<String>> {
     let mut cmd = Command::new(rofi_bin());
     cmd.args(args);
-    let tema = if buscar {
-        r#"window { location: "east"; anchor: "east"; }"#
-    } else {
-        r#"window { location: "east"; anchor: "east"; } inputbar { enabled: false; }"#
-    };
-    cmd.args(["-location", "6", "-theme-str", tema]);
+    cmd.arg("-theme-str").arg(tema_menu(buscar));
     if let Some(filtro) = initial {
         cmd.args(["-filter", filtro]);
     }
@@ -187,14 +223,8 @@ fn rofi_input(prompt: &str, mesg: &str, initial: &str) -> Result<Option<String>>
 
 fn rofi_mensaje(texto: &str) -> Result<()> {
     Command::new(rofi_bin())
-        .args([
-            "-e",
-            texto,
-            "-location",
-            "6",
-            "-theme-str",
-            r#"window { location: "east"; anchor: "east"; }"#,
-        ])
+        .arg("-e")
+        .arg(texto)
         .status()
         .context("no se pudo mostrar el mensaje en rofi")?;
     Ok(())
@@ -471,6 +501,13 @@ mod tests {
             done,
             ..Tarea::default()
         }
+    }
+
+    #[test]
+    fn calcula_offset_derecha() {
+        assert_eq!(offset_derecha(1366, 500), 433);
+        assert_eq!(offset_derecha(1920, 500), 710);
+        assert_eq!(offset_derecha(400, 500), 0);
     }
 
     #[test]
