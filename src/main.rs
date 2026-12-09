@@ -9,6 +9,18 @@ use anyhow::{bail, Context, Result};
 use chrono::Local;
 use serde::{Deserialize, Serialize};
 
+// Iconos de Nerd Font (Font Awesome), disponibles en JetBrainsMono Nerd Font.
+const ICO_LISTA: &str = "\u{f0ca}";
+const ICO_HECHO: &str = "\u{f00c}";
+const ICO_ANADIR: &str = "\u{f067}";
+const ICO_BORRAR: &str = "\u{f1f8}";
+const ICO_PENDIENTE: &str = "\u{f096}";
+const ICO_HECHA: &str = "\u{f046}";
+const ICO_DESHACER: &str = "\u{f0e2}";
+const ICO_EDITAR: &str = "\u{f044}";
+const ICO_OJO: &str = "\u{f06e}";
+const ICO_VOLVER: &str = "\u{f112}";
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 struct Tarea {
     #[serde(default)]
@@ -84,7 +96,7 @@ fn escapar_markup(texto: &str) -> String {
 }
 
 fn linea_tarea(t: &Tarea) -> String {
-    let marca = if t.done { "☑" } else { "☐" };
+    let marca = if t.done { ICO_HECHA } else { ICO_PENDIENTE };
     let mut linea = format!("{marca}  {}", una_linea(&t.nombre));
     let desc = una_linea(&t.descripcion);
     if !desc.is_empty() {
@@ -104,13 +116,20 @@ fn rofi_bin() -> String {
     env::var("ROFI").unwrap_or_else(|_| "rofi".to_string())
 }
 
-fn lanzar_rofi(args: &[&str], entrada: &[String], initial: Option<&str>) -> Result<Option<String>> {
+fn lanzar_rofi(
+    args: &[&str],
+    entrada: &[String],
+    initial: Option<&str>,
+    buscar: bool,
+) -> Result<Option<String>> {
     let mut cmd = Command::new(rofi_bin());
     cmd.args(args);
-    cmd.args([
-        "-theme-str",
-        r#"window { location: "east"; anchor: "east"; }"#,
-    ]);
+    let tema = if buscar {
+        r#"window { location: "east"; anchor: "east"; }"#
+    } else {
+        r#"window { location: "east"; anchor: "east"; } inputbar { enabled: false; }"#
+    };
+    cmd.args(["-location", "6", "-theme-str", tema]);
     if let Some(filtro) = initial {
         cmd.args(["-filter", filtro]);
     }
@@ -135,7 +154,7 @@ fn lanzar_rofi(args: &[&str], entrada: &[String], initial: Option<&str>) -> Resu
     ))
 }
 
-fn rofi_menu(lineas: &[String], prompt: &str, mesg: &str) -> Result<Option<usize>> {
+fn rofi_menu(lineas: &[String], prompt: &str, mesg: &str, buscar: bool) -> Result<Option<usize>> {
     if lineas.is_empty() {
         return Ok(None);
     }
@@ -143,7 +162,7 @@ fn rofi_menu(lineas: &[String], prompt: &str, mesg: &str) -> Result<Option<usize
     if !mesg.is_empty() {
         args.extend(["-mesg", mesg]);
     }
-    let Some(salida) = lanzar_rofi(&args, lineas, None)? else {
+    let Some(salida) = lanzar_rofi(&args, lineas, None, buscar)? else {
         return Ok(None);
     };
     Ok(salida.trim().parse::<usize>().ok())
@@ -159,7 +178,7 @@ fn rofi_input(prompt: &str, mesg: &str, initial: &str) -> Result<Option<String>>
     } else {
         Some(initial)
     };
-    let Some(salida) = lanzar_rofi(&args, &[], initial)? else {
+    let Some(salida) = lanzar_rofi(&args, &[], initial, true)? else {
         return Ok(None);
     };
     let texto = salida.trim().to_string();
@@ -168,8 +187,14 @@ fn rofi_input(prompt: &str, mesg: &str, initial: &str) -> Result<Option<String>>
 
 fn rofi_mensaje(texto: &str) -> Result<()> {
     Command::new(rofi_bin())
-        .arg("-e")
-        .arg(texto)
+        .args([
+            "-e",
+            texto,
+            "-location",
+            "6",
+            "-theme-str",
+            r#"window { location: "east"; anchor: "east"; }"#,
+        ])
         .status()
         .context("no se pudo mostrar el mensaje en rofi")?;
     Ok(())
@@ -220,19 +245,19 @@ fn detalle(t: &Tarea) -> String {
 fn accion_menu(tareas: &mut Vec<Tarea>, idx: usize) -> Result<bool> {
     let t = tareas[idx].clone();
     let toggle = if t.done {
-        "↩  Marcar pendiente"
+        format!("{ICO_DESHACER}  Marcar pendiente")
     } else {
-        "✅  Marcar completada"
+        format!("{ICO_HECHO}  Marcar completada")
     };
     let lineas = vec![
-        toggle.to_string(),
-        "✏  Editar nombre".to_string(),
-        "✏  Editar descripción".to_string(),
-        "📄  Ver detalle".to_string(),
-        "🗑  Eliminar".to_string(),
-        "↩  Volver".to_string(),
+        toggle,
+        format!("{ICO_EDITAR}  Editar nombre"),
+        format!("{ICO_EDITAR}  Editar descripción"),
+        format!("{ICO_OJO}  Ver detalle"),
+        format!("{ICO_BORRAR}  Eliminar"),
+        format!("{ICO_VOLVER}  Volver"),
     ];
-    let Some(opcion) = rofi_menu(&lineas, &t.nombre, &escapar_markup(&detalle(&t)))? else {
+    let Some(opcion) = rofi_menu(&lineas, &t.nombre, &escapar_markup(&detalle(&t)), true)? else {
         return Ok(false);
     };
     match opcion {
@@ -262,7 +287,13 @@ fn accion_menu(tareas: &mut Vec<Tarea>, idx: usize) -> Result<bool> {
         }
         4 => {
             let confirmar = vec!["🗑  Sí, eliminar".to_string(), "↩  Cancelar".to_string()];
-            if rofi_menu(&confirmar, "¿Eliminar tarea?", &escapar_markup(&t.nombre))? == Some(0) {
+            if rofi_menu(
+                &confirmar,
+                "¿Eliminar tarea?",
+                &escapar_markup(&t.nombre),
+                false,
+            )? == Some(0)
+            {
                 tareas.remove(idx);
                 Ok(true)
             } else {
@@ -299,7 +330,7 @@ fn menu_lista(tareas: &mut Vec<Tarea>, hechas: bool) -> Result<()> {
             "Enter: marcar como hecha · Esc: volver"
         };
 
-        let Some(opcion) = rofi_menu(&lineas, prompt, mesg)? else {
+        let Some(opcion) = rofi_menu(&lineas, prompt, mesg, true)? else {
             return Ok(());
         };
         let Some(&idx) = indices.get(opcion) else {
@@ -318,15 +349,24 @@ fn menu_eliminar(tareas: &mut Vec<Tarea>) -> Result<()> {
         }
 
         let lineas: Vec<String> = tareas.iter().map(linea_tarea).collect();
-        let Some(opcion) = rofi_menu(&lineas, "Eliminar tarea", &resumen(tareas))? else {
+        let Some(opcion) = rofi_menu(&lineas, "Eliminar tarea", &resumen(tareas), true)? else {
             return Ok(());
         };
         let Some(t) = tareas.get(opcion).cloned() else {
             return Ok(());
         };
 
-        let confirmar = vec!["🗑  Sí, eliminar".to_string(), "↩  Cancelar".to_string()];
-        if rofi_menu(&confirmar, "¿Eliminar tarea?", &escapar_markup(&t.nombre))? == Some(0) {
+        let confirmar = vec![
+            format!("{ICO_BORRAR}  Sí, eliminar"),
+            format!("{ICO_VOLVER}  Cancelar"),
+        ];
+        if rofi_menu(
+            &confirmar,
+            "¿Eliminar tarea?",
+            &escapar_markup(&t.nombre),
+            false,
+        )? == Some(0)
+        {
             tareas.remove(opcion);
             guardar(tareas)?;
         }
@@ -340,13 +380,13 @@ fn menu_principal() -> Result<()> {
         let pendientes = tareas.iter().filter(|t| !t.done).count();
         let hechas = tareas.len() - pendientes;
         let lineas = vec![
-            format!("📝  Tareas por hacer ({pendientes})"),
-            format!("✅  Tareas hechas ({hechas})"),
-            "➕  Añadir tarea".to_string(),
-            "🗑  Eliminar tarea".to_string(),
+            format!("{ICO_LISTA}  Tareas por hacer ({pendientes})"),
+            format!("{ICO_HECHO}  Tareas hechas ({hechas})"),
+            format!("{ICO_ANADIR}  Añadir tarea"),
+            format!("{ICO_BORRAR}  Eliminar tarea"),
         ];
 
-        let Some(opcion) = rofi_menu(&lineas, "Tareas", &resumen(&tareas))? else {
+        let Some(opcion) = rofi_menu(&lineas, "Tareas", &resumen(&tareas), false)? else {
             break;
         };
         match opcion {
@@ -488,6 +528,9 @@ mod tests {
             descripcion: "integral".into(),
             ..Tarea::default()
         };
-        assert_eq!(linea_tarea(&t), "☐  comprar pan  ·  integral");
+        assert_eq!(
+            linea_tarea(&t),
+            format!("{ICO_PENDIENTE}  comprar pan  ·  integral")
+        );
     }
 }
