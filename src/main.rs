@@ -23,7 +23,10 @@ const ICO_OJO: &str = "\u{f06e}";
 const ICO_VOLVER: &str = "\u{f112}";
 
 /// Sangría mínima entre el borde de la ventana y el icono.
-const SANGRIA: &str = " ";
+const SANGRIA: &str = "";
+
+/// Margen entre la ventana de rofi y el borde de la pantalla.
+const MARGEN_PANTALLA: i64 = 24;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 struct Tarea {
@@ -145,7 +148,7 @@ fn ancho_pantalla() -> u32 {
 }
 
 fn offset_derecha(ancho_pantalla: u32, ancho_ventana: u32) -> i64 {
-    ancho_pantalla.saturating_sub(ancho_ventana) as i64 / 2
+    (ancho_pantalla.saturating_sub(ancho_ventana) as i64 / 2 - MARGEN_PANTALLA).max(0)
 }
 
 fn ancho_contenido(lineas: &[String], mesg: &str, buscar: bool) -> u32 {
@@ -532,8 +535,8 @@ mod tests {
 
     #[test]
     fn calcula_offset_derecha() {
-        assert_eq!(offset_derecha(1366, 500), 433);
-        assert_eq!(offset_derecha(1920, 500), 710);
+        assert_eq!(offset_derecha(1366, 500), 409);
+        assert_eq!(offset_derecha(1920, 500), 686);
         assert_eq!(offset_derecha(400, 500), 0);
     }
 
