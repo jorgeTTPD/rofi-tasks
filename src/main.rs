@@ -22,6 +22,9 @@ const ICO_EDITAR: &str = "\u{f044}";
 const ICO_OJO: &str = "\u{f06e}";
 const ICO_VOLVER: &str = "\u{f112}";
 
+/// Sangría mínima entre el borde de la ventana y el icono.
+const SANGRIA: &str = "   ";
+
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 struct Tarea {
     #[serde(default)]
@@ -145,11 +148,26 @@ fn offset_derecha(ancho_pantalla: u32, ancho_ventana: u32) -> i64 {
     ancho_pantalla.saturating_sub(ancho_ventana) as i64 / 2
 }
 
-fn tema_menu(buscar: bool) -> String {
-    const ANCHO_VENTANA: u32 = 500;
-    let offset = offset_derecha(ancho_pantalla(), ANCHO_VENTANA);
+fn ancho_contenido(lineas: &[String], mesg: &str, buscar: bool) -> u32 {
+    const CHAR_PX: usize = 10;
+    const PADDING: usize = 50;
+    const MAX: u32 = 500;
+    let min = if buscar { 340 } else { 280 };
+
+    let max_chars = lineas
+        .iter()
+        .map(String::as_str)
+        .chain(mesg.lines())
+        .map(|l| l.chars().count())
+        .max()
+        .unwrap_or(0);
+    ((max_chars * CHAR_PX + PADDING) as u32).clamp(min, MAX)
+}
+
+fn tema_menu(buscar: bool, ancho: u32) -> String {
+    let offset = offset_derecha(ancho_pantalla(), ancho);
     let mut tema = format!(
-        r#"window {{ location: "east"; anchor: "east"; width: {ANCHO_VENTANA}px; x-offset: {offset}px; }}"#
+        r#"window {{ location: "east"; anchor: "east"; width: {ancho}px; x-offset: {offset}px; padding: 0px; }} mainbox {{ padding: 0px; }} listview {{ padding: 0px; border: 0px; }} element {{ padding: 4px 0px; margin: 0px; }} message {{ border: 0px; }}"#
     );
     if !buscar {
         tema.push_str(" inputbar { enabled: false; }");
@@ -162,10 +180,11 @@ fn lanzar_rofi(
     entrada: &[String],
     initial: Option<&str>,
     buscar: bool,
+    ancho: u32,
 ) -> Result<Option<String>> {
     let mut cmd = Command::new(rofi_bin());
     cmd.args(args);
-    cmd.arg("-theme-str").arg(tema_menu(buscar));
+    cmd.arg("-theme-str").arg(tema_menu(buscar, ancho));
     if let Some(filtro) = initial {
         cmd.args(["-filter", filtro]);
     }
@@ -194,11 +213,19 @@ fn rofi_menu(lineas: &[String], prompt: &str, mesg: &str, buscar: bool) -> Resul
     if lineas.is_empty() {
         return Ok(None);
     }
+    let lineas: Vec<String> = lineas.iter().map(|l| format!("{SANGRIA}{l}")).collect();
     let mut args = vec!["-dmenu", "-i", "-no-custom", "-format", "i", "-p", prompt];
     if !mesg.is_empty() {
         args.extend(["-mesg", mesg]);
     }
-    let Some(salida) = lanzar_rofi(&args, lineas, None, buscar)? else {
+    let Some(salida) = lanzar_rofi(
+        &args,
+        &lineas,
+        None,
+        buscar,
+        ancho_contenido(&lineas, mesg, buscar),
+    )?
+    else {
         return Ok(None);
     };
     Ok(salida.trim().parse::<usize>().ok())
@@ -214,7 +241,7 @@ fn rofi_input(prompt: &str, mesg: &str, initial: &str) -> Result<Option<String>>
     } else {
         Some(initial)
     };
-    let Some(salida) = lanzar_rofi(&args, &[], initial, true)? else {
+    let Some(salida) = lanzar_rofi(&args, &[], initial, true, 500)? else {
         return Ok(None);
     };
     let texto = salida.trim().to_string();
@@ -508,6 +535,18 @@ mod tests {
         assert_eq!(offset_derecha(1366, 500), 433);
         assert_eq!(offset_derecha(1920, 500), 710);
         assert_eq!(offset_derecha(400, 500), 0);
+    }
+
+    #[test]
+    fn ajusta_ancho_al_contenido() {
+        assert_eq!(ancho_contenido(&["x".repeat(26)], "", false), 310);
+        assert_eq!(ancho_contenido(&["x".repeat(100)], "", false), 500);
+        assert_eq!(ancho_contenido(&["x".to_string()], "", false), 280);
+        assert_eq!(ancho_contenido(&["x".to_string()], "", true), 340);
+        assert_eq!(
+            ancho_contenido(&[], "Pendientes: 1 · Hechas: 0", false),
+            300
+        );
     }
 
     #[test]
