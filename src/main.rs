@@ -26,7 +26,7 @@ const ICO_VOLVER: &str = "\u{f112}";
 const SANGRIA: &str = "";
 
 /// Margen entre la ventana de rofi y el borde de la pantalla.
-const MARGEN_PANTALLA: i64 = 24;
+const MARGEN_PANTALLA: i64 = 8;
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 struct Tarea {
@@ -535,8 +535,8 @@ mod tests {
 
     #[test]
     fn calcula_offset_derecha() {
-        assert_eq!(offset_derecha(1366, 500), 409);
-        assert_eq!(offset_derecha(1920, 500), 686);
+        assert_eq!(offset_derecha(1366, 500), 425);
+        assert_eq!(offset_derecha(1920, 500), 702);
         assert_eq!(offset_derecha(400, 500), 0);
     }
 
