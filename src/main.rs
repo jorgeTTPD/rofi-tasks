@@ -194,8 +194,87 @@ fn alternar(tareas: &mut [Tarea], idx: usize) {
     t.completada = if t.done { ahora() } else { String::new() };
 }
 
-/// Lista las tareas pendientes o hechas; Enter cambia su estado y Esc vuelve.
-fn menu_lista(tareas: &mut [Tarea], hechas: bool) -> Result<()> {
+fn detalle(t: &Tarea) -> String {
+    let estado = if t.done { "Completada" } else { "Pendiente" };
+    format!(
+        "Descripción: {}\nCreada: {}\nCompletada: {}\nEstado: {}",
+        if t.descripcion.is_empty() {
+            "—"
+        } else {
+            &t.descripcion
+        },
+        if t.creada.is_empty() {
+            "—"
+        } else {
+            &t.creada
+        },
+        if t.completada.is_empty() {
+            "—"
+        } else {
+            &t.completada
+        },
+        estado
+    )
+}
+
+fn accion_menu(tareas: &mut Vec<Tarea>, idx: usize) -> Result<bool> {
+    let t = tareas[idx].clone();
+    let toggle = if t.done {
+        "↩  Marcar pendiente"
+    } else {
+        "✅  Marcar completada"
+    };
+    let lineas = vec![
+        toggle.to_string(),
+        "✏  Editar nombre".to_string(),
+        "✏  Editar descripción".to_string(),
+        "📄  Ver detalle".to_string(),
+        "🗑  Eliminar".to_string(),
+        "↩  Volver".to_string(),
+    ];
+    let Some(opcion) = rofi_menu(&lineas, &t.nombre, &escapar_markup(&detalle(&t)))? else {
+        return Ok(false);
+    };
+    match opcion {
+        0 => {
+            alternar(tareas, idx);
+            Ok(true)
+        }
+        1 => {
+            if let Some(nombre) = rofi_input("Editar nombre", &detalle(&t), &t.nombre)? {
+                tareas[idx].nombre = nombre;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+        2 => {
+            if let Some(desc) = rofi_input("Editar descripción", &detalle(&t), &t.descripcion)? {
+                tareas[idx].descripcion = desc;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+        3 => {
+            rofi_mensaje(&escapar_markup(&detalle(&t)))?;
+            Ok(false)
+        }
+        4 => {
+            let confirmar = vec!["🗑  Sí, eliminar".to_string(), "↩  Cancelar".to_string()];
+            if rofi_menu(&confirmar, "¿Eliminar tarea?", &escapar_markup(&t.nombre))? == Some(0) {
+                tareas.remove(idx);
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Lista las tareas pendientes o hechas; Enter abre el submenú y Esc vuelve.
+fn menu_lista(tareas: &mut Vec<Tarea>, hechas: bool) -> Result<()> {
     loop {
         let indices: Vec<usize> = tareas
             .iter()
@@ -226,8 +305,9 @@ fn menu_lista(tareas: &mut [Tarea], hechas: bool) -> Result<()> {
         let Some(&idx) = indices.get(opcion) else {
             return Ok(());
         };
-        alternar(tareas, idx);
-        guardar(tareas)?;
+        if accion_menu(tareas, idx)? {
+            guardar(tareas)?;
+        }
     }
 }
 
@@ -368,6 +448,12 @@ mod tests {
     fn resumen_cuenta_estados() {
         let tareas = vec![tarea("a", false), tarea("b", true), tarea("c", false)];
         assert_eq!(resumen(&tareas), "Pendientes: 2 · Hechas: 1");
+    }
+
+    #[test]
+    fn detalle_muestra_estado() {
+        let t = tarea("revisar", false);
+        assert!(detalle(&t).contains("Estado: Pendiente"));
     }
 
     #[test]

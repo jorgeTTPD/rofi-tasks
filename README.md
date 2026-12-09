@@ -60,10 +60,13 @@ Recarga sxhkd con `pkill -USR1 -x sxhkd`.
 
 ### Menú principal
 
-- **📝 Tareas por hacer**: lista de pendientes. `Enter` marca la tarea como hecha.
-- **✅ Tareas hechas**: lista de completadas. `Enter` la devuelve a pendientes.
+- **📝 Tareas por hacer**: lista de pendientes. `Enter` abre el submenú de la tarea.
+- **✅ Tareas hechas**: lista de completadas. `Enter` abre el submenú de la tarea.
 - **➕ Añadir tarea**: pide nombre y descripción en dos pasos.
 - **🗑 Eliminar tarea**: elige una tarea y confirma el borrado.
+
+El submenú de una tarea tiene: marcar completada/pendiente, editar nombre,
+editar descripción, ver detalle, eliminar y volver.
 
 Cada lista se queda abierta para poder marcar o borrar varias seguidas: `Esc`
 vuelve al menú principal. La ventana de rofi aparece alineada a la derecha y
