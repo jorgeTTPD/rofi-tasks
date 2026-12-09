@@ -23,31 +23,6 @@ struct Tarea {
     done: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Filtro {
-    Todas,
-    Pendientes,
-    Hechas,
-}
-
-impl Filtro {
-    fn label(self) -> &'static str {
-        match self {
-            Filtro::Todas => "todas",
-            Filtro::Pendientes => "pendientes",
-            Filtro::Hechas => "hechas",
-        }
-    }
-
-    fn next(self) -> Self {
-        match self {
-            Filtro::Todas => Filtro::Pendientes,
-            Filtro::Pendientes => Filtro::Hechas,
-            Filtro::Hechas => Filtro::Todas,
-        }
-    }
-}
-
 fn ahora() -> String {
     Local::now().format("%Y-%m-%d %H:%M:%S").to_string()
 }
@@ -97,19 +72,6 @@ fn guardar(tareas: &[Tarea]) -> Result<()> {
     Ok(())
 }
 
-fn indices_visibles(tareas: &[Tarea], filtro: Filtro) -> Vec<usize> {
-    tareas
-        .iter()
-        .enumerate()
-        .filter(|(_, t)| match filtro {
-            Filtro::Todas => true,
-            Filtro::Pendientes => !t.done,
-            Filtro::Hechas => t.done,
-        })
-        .map(|(i, _)| i)
-        .collect()
-}
-
 fn una_linea(texto: &str) -> String {
     texto.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -132,13 +94,10 @@ fn linea_tarea(t: &Tarea) -> String {
     linea
 }
 
-fn resumen(tareas: &[Tarea], filtro: Filtro) -> String {
+fn resumen(tareas: &[Tarea]) -> String {
     let pendientes = tareas.iter().filter(|t| !t.done).count();
     let hechas = tareas.len() - pendientes;
-    format!(
-        "Pendientes: {pendientes} · Hechas: {hechas} · Filtro: {}",
-        filtro.label()
-    )
+    format!("Pendientes: {pendientes} · Hechas: {hechas}")
 }
 
 fn rofi_bin() -> String {
@@ -148,6 +107,10 @@ fn rofi_bin() -> String {
 fn lanzar_rofi(args: &[&str], entrada: &[String], initial: Option<&str>) -> Result<Option<String>> {
     let mut cmd = Command::new(rofi_bin());
     cmd.args(args);
+    cmd.args([
+        "-theme-str",
+        r#"window { location: "east"; anchor: "east"; }"#,
+    ]);
     if let Some(filtro) = initial {
         cmd.args(["-filter", filtro]);
     }
@@ -225,133 +188,98 @@ fn nueva_tarea() -> Result<Option<Tarea>> {
     }))
 }
 
-fn detalle(t: &Tarea) -> String {
-    let estado = if t.done { "Completada" } else { "Pendiente" };
-    format!(
-        "Descripción: {}\nCreada: {}\nCompletada: {}\nEstado: {}",
-        if t.descripcion.is_empty() {
-            "—"
-        } else {
-            &t.descripcion
-        },
-        if t.creada.is_empty() {
-            "—"
-        } else {
-            &t.creada
-        },
-        if t.completada.is_empty() {
-            "—"
-        } else {
-            &t.completada
-        },
-        estado
-    )
+fn alternar(tareas: &mut [Tarea], idx: usize) {
+    let t = &mut tareas[idx];
+    t.done = !t.done;
+    t.completada = if t.done { ahora() } else { String::new() };
 }
 
-fn accion_menu(tareas: &mut Vec<Tarea>, idx: usize) -> Result<bool> {
-    let t = tareas[idx].clone();
-    let toggle = if t.done {
-        "↩  Marcar pendiente"
-    } else {
-        "✅  Marcar completada"
-    };
-    let lineas = vec![
-        toggle.to_string(),
-        "✏  Editar nombre".to_string(),
-        "✏  Editar descripción".to_string(),
-        "📄  Ver detalle".to_string(),
-        "🗑  Eliminar".to_string(),
-        "↩  Volver".to_string(),
-    ];
-    let Some(opcion) = rofi_menu(&lineas, &t.nombre, &escapar_markup(&detalle(&t)))? else {
-        return Ok(false);
-    };
-    match opcion {
-        0 => {
-            let t = &mut tareas[idx];
-            t.done = !t.done;
-            t.completada = if t.done { ahora() } else { String::new() };
-            Ok(true)
-        }
-        1 => {
-            if let Some(nombre) = rofi_input("Editar nombre", &detalle(&t), &t.nombre)? {
-                tareas[idx].nombre = nombre;
-                Ok(true)
+/// Lista las tareas pendientes o hechas; Enter cambia su estado y Esc vuelve.
+fn menu_lista(tareas: &mut [Tarea], hechas: bool) -> Result<()> {
+    loop {
+        let indices: Vec<usize> = tareas
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.done == hechas)
+            .map(|(i, _)| i)
+            .collect();
+
+        if indices.is_empty() {
+            return rofi_mensaje(if hechas {
+                "No hay tareas hechas"
             } else {
-                Ok(false)
-            }
+                "No hay tareas por hacer"
+            });
         }
-        2 => {
-            if let Some(desc) = rofi_input("Editar descripción", &detalle(&t), &t.descripcion)? {
-                tareas[idx].descripcion = desc;
-                Ok(true)
-            } else {
-                Ok(false)
-            }
+
+        let lineas: Vec<String> = indices.iter().map(|&i| linea_tarea(&tareas[i])).collect();
+        let prompt = if hechas { "Hechas" } else { "Por hacer" };
+        let mesg = if hechas {
+            "Enter: volver a pendiente · Esc: volver"
+        } else {
+            "Enter: marcar como hecha · Esc: volver"
+        };
+
+        let Some(opcion) = rofi_menu(&lineas, prompt, mesg)? else {
+            return Ok(());
+        };
+        let Some(&idx) = indices.get(opcion) else {
+            return Ok(());
+        };
+        alternar(tareas, idx);
+        guardar(tareas)?;
+    }
+}
+
+fn menu_eliminar(tareas: &mut Vec<Tarea>) -> Result<()> {
+    loop {
+        if tareas.is_empty() {
+            return rofi_mensaje("No hay tareas que eliminar");
         }
-        3 => {
-            rofi_mensaje(&escapar_markup(&detalle(&t)))?;
-            Ok(false)
+
+        let lineas: Vec<String> = tareas.iter().map(linea_tarea).collect();
+        let Some(opcion) = rofi_menu(&lineas, "Eliminar tarea", &resumen(tareas))? else {
+            return Ok(());
+        };
+        let Some(t) = tareas.get(opcion).cloned() else {
+            return Ok(());
+        };
+
+        let confirmar = vec!["🗑  Sí, eliminar".to_string(), "↩  Cancelar".to_string()];
+        if rofi_menu(&confirmar, "¿Eliminar tarea?", &escapar_markup(&t.nombre))? == Some(0) {
+            tareas.remove(opcion);
+            guardar(tareas)?;
         }
-        4 => {
-            let confirmar = vec!["🗑  Sí, eliminar".to_string(), "↩  Cancelar".to_string()];
-            if rofi_menu(&confirmar, "¿Eliminar tarea?", &escapar_markup(&t.nombre))? == Some(0) {
-                tareas.remove(idx);
-                Ok(true)
-            } else {
-                Ok(false)
-            }
-        }
-        _ => Ok(false),
     }
 }
 
 fn menu_principal() -> Result<()> {
     let mut tareas = cargar();
-    let mut filtro = Filtro::Todas;
 
     loop {
-        let visibles = indices_visibles(&tareas, filtro);
-        let hechas = tareas.iter().filter(|t| t.done).count();
-
-        let mut lineas = vec![
+        let pendientes = tareas.iter().filter(|t| !t.done).count();
+        let hechas = tareas.len() - pendientes;
+        let lineas = vec![
+            format!("📝  Tareas por hacer ({pendientes})"),
+            format!("✅  Tareas hechas ({hechas})"),
             "➕  Añadir tarea".to_string(),
-            format!("🧹  Limpiar completadas ({hechas})"),
-            format!("🔎  Filtro: {}", filtro.label()),
-            "────────────────────────────".to_string(),
+            "🗑  Eliminar tarea".to_string(),
         ];
-        for &i in &visibles {
-            lineas.push(linea_tarea(&tareas[i]));
-        }
-        if visibles.is_empty() {
-            lineas.push("(sin tareas)".to_string());
-        }
 
-        let Some(opcion) = rofi_menu(&lineas, "Tareas", &resumen(&tareas, filtro))? else {
+        let Some(opcion) = rofi_menu(&lineas, "Tareas", &resumen(&tareas))? else {
             break;
         };
         match opcion {
-            0 => {
+            0 => menu_lista(&mut tareas, false)?,
+            1 => menu_lista(&mut tareas, true)?,
+            2 => {
                 if let Some(t) = nueva_tarea()? {
                     tareas.push(t);
                     guardar(&tareas)?;
                 }
             }
-            1 => {
-                if hechas > 0 {
-                    tareas.retain(|t| !t.done);
-                    guardar(&tareas)?;
-                }
-            }
-            2 => filtro = filtro.next(),
-            3 => continue,
-            n => {
-                if let Some(&idx) = visibles.get(n - 4) {
-                    if accion_menu(&mut tareas, idx)? {
-                        guardar(&tareas)?;
-                    }
-                }
-            }
+            3 => menu_eliminar(&mut tareas)?,
+            _ => {}
         }
     }
     Ok(())
@@ -426,18 +354,20 @@ mod tests {
     }
 
     #[test]
-    fn filtra_por_estado() {
-        let tareas = vec![tarea("a", false), tarea("b", true), tarea("c", false)];
-        assert_eq!(indices_visibles(&tareas, Filtro::Todas), vec![0, 1, 2]);
-        assert_eq!(indices_visibles(&tareas, Filtro::Pendientes), vec![0, 2]);
-        assert_eq!(indices_visibles(&tareas, Filtro::Hechas), vec![1]);
+    fn alterna_estado_y_fecha() {
+        let mut tareas = vec![tarea("a", false)];
+        alternar(&mut tareas, 0);
+        assert!(tareas[0].done);
+        assert!(!tareas[0].completada.is_empty());
+        alternar(&mut tareas, 0);
+        assert!(!tareas[0].done);
+        assert!(tareas[0].completada.is_empty());
     }
 
     #[test]
-    fn cicla_filtros() {
-        assert_eq!(Filtro::Todas.next().label(), "pendientes");
-        assert_eq!(Filtro::Pendientes.next().label(), "hechas");
-        assert_eq!(Filtro::Hechas.next().label(), "todas");
+    fn resumen_cuenta_estados() {
+        let tareas = vec![tarea("a", false), tarea("b", true), tarea("c", false)];
+        assert_eq!(resumen(&tareas), "Pendientes: 2 · Hechas: 1");
     }
 
     #[test]

@@ -12,8 +12,8 @@ interfaz es rofi y el binario solo se encarga de los datos y las acciones.
   `completada`, `done`.
 - Tus tareas existentes en `~/.apuntador_tareas/tareas.json` (se migran solas).
 - La persistencia automática y las fechas de creación / finalización.
-- Los filtros (todas / pendientes / hechas), ver detalle, marcar, borrar y
-  limpiar completadas.
+- La separación entre tareas pendientes y hechas, marcar/desmarcar, añadir y
+  eliminar.
 
 Lo que ya no hace falta: la TUI completa de Textual y la dependencia de Python.
 
@@ -60,10 +60,14 @@ Recarga sxhkd con `pkill -USR1 -x sxhkd`.
 
 ### Menú principal
 
+- **📝 Tareas por hacer**: lista de pendientes. `Enter` marca la tarea como hecha.
+- **✅ Tareas hechas**: lista de completadas. `Enter` la devuelve a pendientes.
 - **➕ Añadir tarea**: pide nombre y descripción en dos pasos.
-- **🧹 Limpiar completadas**: borra todas las tareas hechas.
-- **🔎 Filtro**: cicla entre todas / pendientes / hechas.
-- **Tarea**: abre el menú de acciones (marcar, editar, ver detalle, eliminar).
+- **🗑 Eliminar tarea**: elige una tarea y confirma el borrado.
+
+Cada lista se queda abierta para poder marcar o borrar varias seguidas: `Esc`
+vuelve al menú principal. La ventana de rofi aparece alineada a la derecha y
+centrada verticalmente.
 
 Navegación con rofi: escribe para filtrar, `↑`/`↓` para moverte, `Enter` para
 seleccionar y `Esc` para cancelar.
